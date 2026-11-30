@@ -43,6 +43,99 @@
         }
     }
 
+
+(() => {
+    const installBtn = document.getElementById('installButton');
+    const pwaBar = document.getElementById('pwaBar');
+    const pwaStatus = document.getElementById('pwaStatus');
+
+    if (!installBtn) return;
+
+    let deferredPrompt = null;
+
+    function isInstalledApp() {
+        return (
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches ||
+            window.matchMedia('(display-mode: minimal-ui)').matches ||
+            window.navigator.standalone === true
+        );
+    }
+
+    function autoHideInstallButton() {
+        installBtn.hidden = true;
+        installBtn.style.setProperty('display', 'none', 'important');
+        if (pwaStatus) {
+            pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
+        }
+    }
+
+    function showInstallButton() {
+        if (isInstalledApp()) {
+            autoHideInstallButton();
+            return;
+        }
+        if (pwaBar) pwaBar.hidden = false;
+        installBtn.hidden = false;
+        installBtn.style.setProperty('display', 'inline-block', 'important');
+        installBtn.disabled = false;
+    }
+
+    // ইনস্টল করা অ্যাপ খোলা থাকলে বা ডিসপ্লে মোড standalone হলেই হাইড
+    if (isInstalledApp()) {
+        autoHideInstallButton();
+    } else {
+        showInstallButton();
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+        if (isInstalledApp()) {
+            autoHideInstallButton();
+            return;
+        }
+        e.preventDefault();
+        deferredPrompt = e;
+        showInstallButton();
+    });
+
+    installBtn.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        installBtn.disabled = true;
+
+        try {
+            await promptEvent.prompt();
+            const choice = await promptEvent.userChoice;
+            if (choice && choice.outcome === 'accepted') {
+                autoHideInstallButton();
+            } else {
+                installBtn.disabled = false;
+            }
+        } catch (_) {
+            installBtn.disabled = false;
+        }
+    });
+
+    // ব্রাউজার থেকে ইনস্টল শেষ হওয়া মাত্র অটোমেটিক হাইড
+    window.addEventListener('appinstalled', () => {
+        deferredPrompt = null;
+        autoHideInstallButton();
+    });
+
+    // standalone মোডে পরিবর্তিত হলে অটোমেটিক হাইড
+    const standaloneMq = window.matchMedia('(display-mode: standalone)');
+    if (standaloneMq && standaloneMq.addEventListener) {
+        standaloneMq.addEventListener('change', (e) => {
+            if (e.matches) {
+                autoHideInstallButton();
+            }
+        });
+    }
+})();
+
+    
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredPrompt = e;
