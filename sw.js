@@ -1,5 +1,5 @@
-const CACHE_NAME = 'typing.jobs.v2';
-const CORE_ASSETS = [
+const CACHE_NAME = 'type-rahmot-offline-v3';
+const ASSETS = [
     './',
     './index.html',
     './app.js',
@@ -13,15 +13,13 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
-            for (const asset of CORE_ASSETS) {
+            for (const url of ASSETS) {
                 try {
-                    const res = await fetch(asset, { cache: 'no-store' });
+                    const res = await fetch(url, { cache: 'reload' });
                     if (res && res.ok) {
-                        await cache.put(asset, res.clone());
+                        await cache.put(url, res.clone());
                     }
-                } catch (_) {
-                    // কোনো একটি ঐচ্ছিক ফাইল না থাকলেও বাকিগুলো ক্যাশ হবে
-                }
+                } catch (_) {}
             }
         }).then(() => self.skipWaiting())
     );
@@ -30,9 +28,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) =>
-            Promise.all(
-                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-            )
+            Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
         ).then(() => self.clients.claim())
     );
 });
@@ -42,46 +38,57 @@ self.addEventListener('fetch', (event) => {
     if (req.method !== 'GET') return;
 
     const url = new URL(req.url);
-    const isSameOrigin = url.origin === self.location.origin;
+    if (url.origin !== self.location.origin) return;
 
-    // নেভিগেশন বা HTML পেজ রিকোয়েস্ট: আগে নেটওয়ার্ক, অফলাইনে ক্যাশ করা index.html
-    if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
+    const isPageRequest =
+        req.mode === 'navigate' ||
+        (req.headers.get('accept') || '').includes('text/html');
+
+    if (isPageRequest) {
         event.respondWith(
-            fetch(req)
-                .then((res) => {
-                    if (res && res.ok && isSameOrigin) {
-                        const copy = res.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            (async () => {
+                const cache = await caches.open(CACHE_NAME);
+                const cachedPage =
+                    (await cache.match(req, { ignoreSearch: true })) ||
+                    (await cache.match('./index.html')) ||
+                    (await cache.match('./'));
+
+                // অফলাইন অবস্থায় বা নেটওয়ার্ক না পেলে সাথে সাথে ক্যাশ করা পেজ দিন
+                if (!self.navigator.onLine && cachedPage) {
+                    return cachedPage;
+                }
+
+                try {
+                    const netRes = await fetch(req);
+                    if (netRes && netRes.ok) {
+                        await cache.put('./index.html', netRes.clone());
+                        return netRes;
                     }
-                    return res;
-                })
-                .catch(async () => {
-                    const cache = await caches.open(CACHE_NAME);
-                    return (
-                        (await cache.match(req)) ||
-                        (await cache.match('./index.html')) ||
-                        (await cache.match('./'))
-                    );
-                })
+                    return cachedPage || netRes;
+                } catch (_) {
+                    return cachedPage || new Response('Offline', { status: 503 });
+                }
+            })()
         );
         return;
     }
 
-    // একই ডোমেইনের ফাইল (js, json, svg, png ইত্যাদি): Cache-First, না থাকলে নেটওয়ার্ক
-    if (isSameOrigin) {
-        event.respondWith(
-            caches.match(req).then((cached) => {
-                if (cached) return cached;
-                return fetch(req)
-                    .then((res) => {
-                        if (res && res.ok) {
-                            const copy = res.clone();
-                            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-                        }
-                        return res;
-                    })
-                    .catch(() => caches.match('./index.html'));
-            })
-        );
-    }
+    // অন্যান্য ফাইল (JS, JSON, ছবি, SVG): Cache-First
+    event.respondWith(
+        (async () => {
+            const cache = await caches.open(CACHE_NAME);
+            const cached = await cache.match(req, { ignoreSearch: true });
+            if (cached) return cached;
+
+            try {
+                const netRes = await fetch(req);
+                if (netRes && netRes.ok) {
+                    await cache.put(req, netRes.clone());
+                }
+                return netRes;
+            } catch (_) {
+                return cached || new Response('', { status: 504 });
+            }
+        })()
+    );
 });
