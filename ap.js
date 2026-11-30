@@ -1,99 +1,122 @@
 (() => {
-    const installBtn = document.getElementById('installButton');
     const pwaBar = document.getElementById('pwaBar');
+    const installBtn = document.getElementById('installButton');
     const pwaStatus = document.getElementById('pwaStatus');
 
-    if (!installBtn) return;
+    if (!pwaBar || !installBtn) return;
 
-    let deferredPrompt = null;
+    window.__rahDeferredPrompt = window.__rahDeferredPrompt || null;
 
-    function isStandaloneMode() {
+    function isStandalone() {
         return (
             window.matchMedia('(display-mode: standalone)').matches ||
             window.matchMedia('(display-mode: fullscreen)').matches ||
             window.matchMedia('(display-mode: minimal-ui)').matches ||
-            window.navigator.standalone === true
+            window.navigator.standalone === true ||
+            document.referrer.startsWith('android-app://')
         );
     }
 
-    function hideInstallButton(statusMessage = '') {
-        installBtn.hidden = true;
-        installBtn.disabled = true;
-        installBtn.style.setProperty('display', 'none', 'important');
-        if (pwaStatus && statusMessage) {
-            pwaStatus.textContent = statusMessage;
+    function hidePwaInstallButton() {
+        localStorage.setItem('rah_pwa_installed_v2', '1');
+        installBtn.remove();
+        pwaBar.hidden = true;
+        pwaBar.style.setProperty('display', 'none', 'important');
+        if (pwaStatus) {
+            pwaStatus.textContent = '';
         }
     }
 
-    function showInstallButton(statusMessage = 'ইনস্টল করতে বাটন চাপুন') {
-        if (isStandaloneMode() || !deferredPrompt) {
-            hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : '');
+    function syncUi() {
+        if (isStandalone() || localStorage.getItem('rah_pwa_installed_v2') === '1') {
+            hidePwaInstallButton();
             return;
         }
-        if (pwaBar) pwaBar.hidden = false;
+        pwaBar.hidden = false;
+        pwaBar.style.removeProperty('display');
         installBtn.hidden = false;
         installBtn.disabled = false;
-        installBtn.style.setProperty('display', 'inline-block', 'important');
-        if (pwaStatus && statusMessage) {
-            pwaStatus.textContent = statusMessage;
-        }
+        installBtn.style.display = 'inline-block';
     }
 
-    // ১. শুরুতে রিলোড দেওয়ার সাথে সাথে আগে হাইড থাকবে
-    hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : 'ইনস্টল প্রম্পট যাচাই হচ্ছে...');
-
-    // ২. beforeinstallprompt এলে (ইনস্টলযোগ্য হলে) তবেই বাটন দেখাবে
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
-        if (isStandaloneMode()) {
-            deferredPrompt = null;
-            hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
-            return;
-        }
-        deferredPrompt = e;
-        showInstallButton('ইনস্টল করতে বাটন চাপুন');
+        window.__rahDeferredPrompt = e;
+        localStorage.removeItem('rah_pwa_installed_v2');
+        syncUi();
+        if (pwaStatus) pwaStatus.textContent = 'ইনস্টল করতে বাটন চাপুন';
     });
 
-    // ৩. বাটনে ক্লিক করলে ইনস্টল ডায়ালগ খুলবে; না থাকলে বা বাতিল/সম্পন্ন হলে হাইড হবে
+    window.addEventListener('appinstalled', () => {
+        window.__rahDeferredPrompt = null;
+        hidePwaInstallButton();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && isStandalone()) {
+            hidePwaInstallButton();
+        }
+    });
+
+    window.addEventListener('focus', () => {
+        if (isStandalone()) {
+            hidePwaInstallButton();
+        }
+    });
+
     installBtn.addEventListener('click', async (e) => {
         e.preventDefault();
+        e.stopPropagation();
 
-        if (!deferredPrompt || isStandaloneMode()) {
-            hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : '');
+        if (isStandalone()) {
+            hidePwaInstallButton();
             return;
         }
 
-        const promptEvent = deferredPrompt;
-        deferredPrompt = null;
-        installBtn.disabled = true;
+        const promptEvent = window.__rahDeferredPrompt;
+        if (promptEvent) {
+            window.__rahDeferredPrompt = null;
+            installBtn.disabled = true;
+            if (pwaStatus) pwaStatus.textContent = 'ইনস্টল ডায়ালগ খোলা হচ্ছে...';
 
-        try {
-            await promptEvent.prompt();
-            const choice = await promptEvent.userChoice;
-            if (choice && choice.outcome === 'accepted') {
-                hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
-            } else {
-                hideInstallButton('ইনস্টল বাতিল করা হয়েছে');
+            try {
+                await promptEvent.prompt();
+                const result = await promptEvent.userChoice;
+                if (result && result.outcome === 'accepted') {
+                    hidePwaInstallButton();
+                } else {
+                    installBtn.disabled = false;
+                    if (pwaStatus) pwaStatus.textContent = 'ইনস্টল বাতিল করা হয়েছে';
+                }
+            } catch (_) {
+                installBtn.disabled = false;
+                if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app" চাপুন';
             }
-        } catch (_) {
-            hideInstallButton('');
+            return;
+        }
+
+        // ব্রাউজার beforeinstallprompt না দিলে সরাসরি ব্যবহারকারীর করণীয় দেখানো
+        const ua = navigator.userAgent.toLowerCase();
+        if (/iphone|ipad|ipod/.test(ua)) {
+            if (pwaStatus) pwaStatus.textContent = 'Safari-এর Share বাটন চেপে "Add to Home Screen" দিন';
+        } else {
+            if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন';
         }
     });
 
-    // ৪. ইনস্টল সম্পন্ন হলে অটোমেটিক হাইড
-    window.addEventListener('appinstalled', () => {
-        deferredPrompt = null;
-        hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
-    });
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js', { scope: './' })
+            .then((reg) => {
+                if (reg.waiting) {
+                    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                }
+            })
+            .catch(() => {});
 
-    // ৫. standalone মোডে গেলে অটোমেটিক হাইড
-    const mq = window.matchMedia('(display-mode: standalone)');
-    if (mq && mq.addEventListener) {
-        mq.addEventListener('change', (e) => {
-            if (e.matches) {
-                deferredPrompt = null;
-                hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
-            }
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            syncUi();
         });
     }
+
+    syncUi();
 })();
