@@ -2243,9 +2243,7 @@
     function hidePwaInstallButton() {
         localStorage.setItem('rah_pwa_installed_v2', '1');
         installBtn.remove();
-        if (pwaStatus) {
-            pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
-        }
+        
     }
 
     function syncUi() {
