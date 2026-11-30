@@ -1561,9 +1561,8 @@
             pool = customs.map((c, i) => ({
                 n: `${i + 1}. ${(c.text || c.title || '').slice(0, 40)}...`,
                 t: c.text,
-                m: c.title || `${c.source || 'Custom'} • ~${countWords(c.text)} শব্দ`,
-                title: c.title || `কাস্টম #${i + 1}`,
-                source: c.source || 'Custom'
+                m: `${c.title || 'Custom'} • ~${countWords(c.text)} শব্দ`,
+                
             }));
 
             if (!pool.length) {
