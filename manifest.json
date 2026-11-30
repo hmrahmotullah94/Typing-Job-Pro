@@ -1,6 +1,6 @@
 {
   "name": "Typing Jobs - Type Rahmot",
-  "short_name": "Type job pro",
+  "short_name": "Typing.jobs",
   "description": "বাংলা ও ইংরেজি টাইপিং অনুশীলনের ইনস্টলযোগ্য, অফলাইন-সক্ষম PWA অ্যাপ।",
   "start_url": "./",
   "scope": "./",
