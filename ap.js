@@ -1,4 +1,32 @@
 (() => {
+    // অফলাইনে unhandled promise বা নেটওয়ার্ক এররে অ্যাপ আটকে যাওয়া রোধ করা
+    window.addEventListener('unhandledrejection', (event) => {
+        if (!navigator.onLine) {
+            event.preventDefault();
+        }
+    });
+
+    // নিরাপদ fetch হেল্পার: অফলাইনে থাকলে নেটওয়ার্ক না খুঁজে সাথে সাথে সাড়া দেয়
+    window.rahSafeFetch = async function (input, init = {}) {
+        if (!navigator.onLine) {
+            return new Response(JSON.stringify({ offline: true }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        try {
+            return await fetch(input, init);
+        } catch (_) {
+            return new Response(JSON.stringify({ offline: true }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+    };
+})();
+
+
+(() => {
     const pwaBar = document.getElementById('pwaBar');
     const installBtn = document.getElementById('installButton');
     const pwaStatus = document.getElementById('pwaStatus');
