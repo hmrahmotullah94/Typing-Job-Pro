@@ -1,7 +1,5 @@
-const CACHE_NAME = 'type-rahmot-v4';
-
-// আপনার প্রজেক্টের সঠিক ফাইলগুলোর লিস্ট (logo.svg বাদ দেওয়া হয়েছে)
-const CORE_ASSETS = [
+const CACHE_NAME = 'type-rahmot-v5';
+const ASSETS = [
     './',
     './index.html',
     './app.js',
@@ -12,36 +10,43 @@ const CORE_ASSETS = [
     './apple-touch-icon.png'
 ];
 
-// ইনস্টল ধাপে ফাইলগুলো ক্যাশ করা
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
-            for (const asset of CORE_ASSETS) {
+            for (const asset of ASSETS) {
                 try {
-                    const res = await fetch(asset, { cache: 'no-store' });
+                    const absUrl = new URL(asset, self.location.href).href;
+                    const res = await fetch(absUrl, { cache: 'reload' });
                     if (res && res.ok) {
-                        await cache.put(asset, res.clone());
+                        await cache.put(absUrl, res.clone());
                     }
-                } catch (e) {
-                    // কোনো একটি ঐচ্ছিক আইকন অনুপস্থিত থাকলেও মূল ইনস্টল প্রক্রিয়া থামবে না
-                }
+                } catch (_) {}
             }
         }).then(() => self.skipWaiting())
     );
 });
 
-// এক্টিভেট ধাপে পুরোনো ক্যাশ মুছে ফেলা
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) =>
-            Promise.all(
-                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-            )
+            Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
         ).then(() => self.clients.claim())
     );
 });
 
-// অফলাইন হ্যান্ডলিং - অফলাইনে অবশ্যই ক্যাশ করা index.html লোড হবে
+async function getCachedHtml(cache, req) {
+    const scopeRoot = new URL('./', self.location.href).href;
+    const indexUrl = new URL('./index.html', self.location.href).href;
+
+    return (
+        (await cache.match(req, { ignoreSearch: true })) ||
+        (await cache.match(indexUrl, { ignoreSearch: true })) ||
+        (await cache.match(scopeRoot, { ignoreSearch: true })) ||
+        (await cache.match('./index.html')) ||
+        (await cache.match('./'))
+    );
+}
+
 self.addEventListener('fetch', (event) => {
     const req = event.request;
     if (req.method !== 'GET') return;
@@ -49,43 +54,55 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
 
-    // HTML পেজ রিকোয়েস্ট (Navigation): অফলাইনে সব সময় index.html ফেরত দেবে
-    if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
+    const isHtml =
+        req.mode === 'navigate' ||
+        (req.headers.get('accept') || '').includes('text/html');
+
+    if (isHtml) {
         event.respondWith(
-            fetch(req)
-                .then((netRes) => {
+            (async () => {
+                const cache = await caches.open(CACHE_NAME);
+                const cachedHtml = await getCachedHtml(cache, req);
+
+                if (!self.navigator.onLine && cachedHtml) {
+                    return cachedHtml;
+                }
+
+                try {
+                    const netRes = await fetch(req);
                     if (netRes && netRes.ok) {
-                        const copy = netRes.clone();
-                        caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
+                        const indexUrl = new URL('./index.html', self.location.href).href;
+                        await cache.put(indexUrl, netRes.clone());
+                        await cache.put(req.url, netRes.clone());
+                        return netRes;
                     }
-                    return netRes;
-                })
-                .catch(async () => {
-                    const cache = await caches.open(CACHE_NAME);
-                    return (
-                        (await cache.match(req)) ||
-                        (await cache.match('./index.html')) ||
-                        (await cache.match('./'))
-                    );
-                })
+                    return cachedHtml || netRes;
+                } catch (_) {
+                    return cachedHtml || new Response('<h1>Offline</h1>', {
+                        status: 503,
+                        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+                    });
+                }
+            })()
         );
         return;
     }
 
-    // JS, CSS, PNG আইকন ইত্যাদি ক্যাশ-ফার্স্ট (Cache-First) স্ট্র্যাটেজি
     event.respondWith(
-        caches.match(req, { ignoreSearch: true }).then((cached) => {
+        (async () => {
+            const cache = await caches.open(CACHE_NAME);
+            const cached = await cache.match(req, { ignoreSearch: true });
             if (cached) return cached;
-            return fetch(req).then((netRes) => {
+
+            try {
+                const netRes = await fetch(req);
                 if (netRes && netRes.ok) {
-                    const copy = netRes.clone();
-                    caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+                    await cache.put(req, netRes.clone());
                 }
                 return netRes;
-            }).catch(() => {
-                // অফলাইনে না পাওয়া গেলে খালি উত্তর
-                return new Response('', { status: 404 });
-            });
-        })
+            } catch (_) {
+                return cached || new Response('', { status: 404 });
+            }
+        })()
     );
 });
