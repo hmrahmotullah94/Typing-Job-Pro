@@ -2249,9 +2249,7 @@
         if (isRunningAsInstalledApp()) {
             installBtn.style.setProperty('display', 'none', 'important');
             installBtn.hidden = true;
-            if (pwaStatus) {
-                pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
-            }
+            
             return;
         }
 
@@ -2298,6 +2296,8 @@
             if (choice && choice.outcome === 'accepted') {
                 installBtn.style.setProperty('display', 'none', 'important');
                 installBtn.hidden = true;
+                if (pwaStatus) pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
+            } 
                 else {
                 installBtn.disabled = false;
                 if (pwaStatus) pwaStatus.textContent = 'ইনস্টল বাতিল করা হয়েছে';
