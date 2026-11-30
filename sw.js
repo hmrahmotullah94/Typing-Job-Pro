@@ -1,109 +1,77 @@
-const CACHE_NAME = 'type-rahmot-offline-v6';
-const ASSETS = [
-    './',
-    './index.html',
-    './app.js',
-    './manifest.json',
-    './icon-192.png',
-    './icon-512.png',
-    './icon-512-maskable.png',
-    './apple-touch-icon.png'
+const CACHE_NAME = 'typing-jobs-v7';
+const FILES_TO_CACHE = [
+  './',
+  './index.html',
+  './app.js',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(
-        (async () => {
-            const cache = await caches.open(CACHE_NAME);
-            for (const asset of ASSETS) {
-                try {
-                    const url = new URL(asset, self.location.href).href;
-                    const res = await fetch(url, { cache: 'reload' });
-                    if (res && res.ok) {
-                        await cache.put(url, res.clone());
-                    }
-                } catch (_) {}
-            }
-            await self.skipWaiting();
-        })()
-    );
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(FILES_TO_CACHE).catch(async () => {
+        for (const f of FILES_TO_CACHE) {
+          try {
+            const res = await fetch(f);
+            if (res.ok) await cache.put(f, res);
+          } catch (_) {}
+        }
+      });
+    })
+  );
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-    event.waitUntil(
-        (async () => {
-            const keys = await caches.keys();
-            await Promise.all(
-                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-            );
-            await self.clients.claim();
-        })()
-    );
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
 });
 
-async function findFallbackHtml(cache, req) {
-    const scopeUrl = new URL('./', self.location.href).href;
-    const indexUrl = new URL('./index.html', self.location.href).href;
-
-    return (
-        (await cache.match(req, { ignoreSearch: true })) ||
-        (await cache.match(indexUrl, { ignoreSearch: true })) ||
-        (await cache.match(scopeUrl, { ignoreSearch: true })) ||
-        (await cache.match('./index.html')) ||
-        (await cache.match('./'))
-    );
-}
-
 self.addEventListener('fetch', (event) => {
-    const req = event.request;
-    if (req.method !== 'GET') return;
+  if (event.request.method !== 'GET') return;
 
-    const url = new URL(req.url);
-    if (url.origin !== self.location.origin) return;
+  const isHtml =
+    event.request.mode === 'navigate' ||
+    (event.request.headers.get('accept') || '').includes('text/html');
 
-    const isNavigation =
-        req.mode === 'navigate' ||
-        (req.headers.get('accept') || '').includes('text/html');
-
-    if (isNavigation) {
-        event.respondWith(
-            (async () => {
-                const cache = await caches.open(CACHE_NAME);
-                const cachedHtml = await findFallbackHtml(cache, req);
-
-                try {
-                    const netRes = await fetch(req);
-                    if (netRes && netRes.ok) {
-                        const indexUrl = new URL('./index.html', self.location.href).href;
-                        await cache.put(indexUrl, netRes.clone());
-                        await cache.put(req.url, netRes.clone());
-                        return netRes;
-                    }
-                    if (cachedHtml) return cachedHtml;
-                    return netRes;
-                } catch (_) {
-                    if (cachedHtml) return cachedHtml;
-                    return new Response('Offline', { status: 503 });
-                }
-            })()
-        );
-        return;
-    }
-
+  if (isHtml) {
     event.respondWith(
-        (async () => {
-            const cache = await caches.open(CACHE_NAME);
-            const cached = await cache.match(req, { ignoreSearch: true });
-            if (cached) return cached;
-
-            try {
-                const netRes = await fetch(req);
-                if (netRes && netRes.ok) {
-                    await cache.put(req, netRes.clone());
-                }
-                return netRes;
-            } catch (_) {
-                return cached || new Response('', { status: 404 });
-            }
-        })()
+      fetch(event.request)
+        .then((res) => {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          return res;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (
+            (await cache.match('./index.html')) ||
+            (await cache.match('./')) ||
+            (await cache.match(event.request))
+          );
+        })
     );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request)
+        .then((res) => {
+          if (res.ok && res.url.startsWith(self.location.origin)) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match('./index.html'));
+    })
+  );
 });
