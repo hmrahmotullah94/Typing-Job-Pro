@@ -1,4 +1,4 @@
-const CACHE_NAME = 'type-rahmot-v1.0.0';
+const CACHE_NAME = 'type-rahmot-v1.2.0';
 const CORE_ASSETS = [
     './',
     './index.html',
