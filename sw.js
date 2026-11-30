@@ -1,4 +1,4 @@
-const CACHE_NAME = 'type-rahmot-v5';
+const CACHE_NAME = 'type-rahmot-offline-v6';
 const ASSETS = [
     './',
     './index.html',
@@ -12,36 +12,42 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches.open(CACHE_NAME).then(async (cache) => {
+        (async () => {
+            const cache = await caches.open(CACHE_NAME);
             for (const asset of ASSETS) {
                 try {
-                    const absUrl = new URL(asset, self.location.href).href;
-                    const res = await fetch(absUrl, { cache: 'reload' });
+                    const url = new URL(asset, self.location.href).href;
+                    const res = await fetch(url, { cache: 'reload' });
                     if (res && res.ok) {
-                        await cache.put(absUrl, res.clone());
+                        await cache.put(url, res.clone());
                     }
                 } catch (_) {}
             }
-        }).then(() => self.skipWaiting())
+            await self.skipWaiting();
+        })()
     );
 });
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys().then((keys) =>
-            Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-        ).then(() => self.clients.claim())
+        (async () => {
+            const keys = await caches.keys();
+            await Promise.all(
+                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+            );
+            await self.clients.claim();
+        })()
     );
 });
 
-async function getCachedHtml(cache, req) {
-    const scopeRoot = new URL('./', self.location.href).href;
+async function findFallbackHtml(cache, req) {
+    const scopeUrl = new URL('./', self.location.href).href;
     const indexUrl = new URL('./index.html', self.location.href).href;
 
     return (
         (await cache.match(req, { ignoreSearch: true })) ||
         (await cache.match(indexUrl, { ignoreSearch: true })) ||
-        (await cache.match(scopeRoot, { ignoreSearch: true })) ||
+        (await cache.match(scopeUrl, { ignoreSearch: true })) ||
         (await cache.match('./index.html')) ||
         (await cache.match('./'))
     );
@@ -54,19 +60,15 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
 
-    const isHtml =
+    const isNavigation =
         req.mode === 'navigate' ||
         (req.headers.get('accept') || '').includes('text/html');
 
-    if (isHtml) {
+    if (isNavigation) {
         event.respondWith(
             (async () => {
                 const cache = await caches.open(CACHE_NAME);
-                const cachedHtml = await getCachedHtml(cache, req);
-
-                if (!self.navigator.onLine && cachedHtml) {
-                    return cachedHtml;
-                }
+                const cachedHtml = await findFallbackHtml(cache, req);
 
                 try {
                     const netRes = await fetch(req);
@@ -76,12 +78,11 @@ self.addEventListener('fetch', (event) => {
                         await cache.put(req.url, netRes.clone());
                         return netRes;
                     }
-                    return cachedHtml || netRes;
+                    if (cachedHtml) return cachedHtml;
+                    return netRes;
                 } catch (_) {
-                    return cachedHtml || new Response('<h1>Offline</h1>', {
-                        status: 503,
-                        headers: { 'Content-Type': 'text/html; charset=utf-8' }
-                    });
+                    if (cachedHtml) return cachedHtml;
+                    return new Response('Offline', { status: 503 });
                 }
             })()
         );
