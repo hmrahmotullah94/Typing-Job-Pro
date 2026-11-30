@@ -1,50 +1,4 @@
 (() => {
-    const SW_URL = './sw.js';
-    let deferredPrompt = null;
-
-    const pwaBar = document.getElementById('pwaBar');
-    const installBtn = document.getElementById('installButton');
-    const pwaStatus = document.getElementById('pwaStatus');
-
-    function setStatus(msg) {
-        if (pwaStatus) {
-            pwaStatus.textContent = msg;
-        }
-    }
-
-    function isAppInstalled() {
-        return (
-            window.matchMedia('(display-mode: standalone)').matches ||
-            window.matchMedia('(display-mode: fullscreen)').matches ||
-            window.navigator.standalone === true ||
-            localStorage.getItem('rah_pwa_installed') === 'true'
-        );
-    }
-
-    function hideInstallButton() {
-        localStorage.setItem('rah_pwa_installed', 'true');
-        if (installBtn) {
-            installBtn.style.setProperty('display', 'none', 'important');
-            installBtn.hidden = true;
-        }
-        setStatus('অ্যাপটি ইনস্টল করা আছে');
-    }
-
-    function showInstallButton() {
-        if (isAppInstalled()) {
-            hideInstallButton();
-            return;
-        }
-        if (pwaBar) pwaBar.hidden = false;
-        if (installBtn) {
-            installBtn.hidden = false;
-            installBtn.style.setProperty('display', 'inline-block', 'important');
-            installBtn.disabled = false;
-        }
-    }
-
-
-(() => {
     const installBtn = document.getElementById('installButton');
     const pwaBar = document.getElementById('pwaBar');
     const pwaStatus = document.getElementById('pwaStatus');
@@ -53,7 +7,7 @@
 
     let deferredPrompt = null;
 
-    function isInstalledApp() {
+    function isStandaloneMode() {
         return (
             window.matchMedia('(display-mode: standalone)').matches ||
             window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -62,44 +16,52 @@
         );
     }
 
-    function autoHideInstallButton() {
+    function hideInstallButton(statusMessage = '') {
         installBtn.hidden = true;
+        installBtn.disabled = true;
         installBtn.style.setProperty('display', 'none', 'important');
-        if (pwaStatus) {
-            pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
+        if (pwaStatus && statusMessage) {
+            pwaStatus.textContent = statusMessage;
         }
     }
 
-    function showInstallButton() {
-        if (isInstalledApp()) {
-            autoHideInstallButton();
+    function showInstallButton(statusMessage = 'ইনস্টল করতে বাটন চাপুন') {
+        if (isStandaloneMode() || !deferredPrompt) {
+            hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : '');
             return;
         }
         if (pwaBar) pwaBar.hidden = false;
         installBtn.hidden = false;
-        installBtn.style.setProperty('display', 'inline-block', 'important');
         installBtn.disabled = false;
+        installBtn.style.setProperty('display', 'inline-block', 'important');
+        if (pwaStatus && statusMessage) {
+            pwaStatus.textContent = statusMessage;
+        }
     }
 
-    // ইনস্টল করা অ্যাপ খোলা থাকলে বা ডিসপ্লে মোড standalone হলেই হাইড
-    if (isInstalledApp()) {
-        autoHideInstallButton();
-    } else {
-        showInstallButton();
-    }
+    // ১. শুরুতে রিলোড দেওয়ার সাথে সাথে আগে হাইড থাকবে
+    hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : 'ইনস্টল প্রম্পট যাচাই হচ্ছে...');
 
+    // ২. beforeinstallprompt এলে (ইনস্টলযোগ্য হলে) তবেই বাটন দেখাবে
     window.addEventListener('beforeinstallprompt', (e) => {
-        if (isInstalledApp()) {
-            autoHideInstallButton();
+        e.preventDefault();
+        if (isStandaloneMode()) {
+            deferredPrompt = null;
+            hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
             return;
         }
-        e.preventDefault();
         deferredPrompt = e;
-        showInstallButton();
+        showInstallButton('ইনস্টল করতে বাটন চাপুন');
     });
 
-    installBtn.addEventListener('click', async () => {
-        if (!deferredPrompt) return;
+    // ৩. বাটনে ক্লিক করলে ইনস্টল ডায়ালগ খুলবে; না থাকলে বা বাতিল/সম্পন্ন হলে হাইড হবে
+    installBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+
+        if (!deferredPrompt || isStandaloneMode()) {
+            hideInstallButton(isStandaloneMode() ? 'অ্যাপটি ইনস্টল করা আছে' : '');
+            return;
+        }
 
         const promptEvent = deferredPrompt;
         deferredPrompt = null;
@@ -109,111 +71,29 @@
             await promptEvent.prompt();
             const choice = await promptEvent.userChoice;
             if (choice && choice.outcome === 'accepted') {
-                autoHideInstallButton();
+                hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
             } else {
-                installBtn.disabled = false;
+                hideInstallButton('ইনস্টল বাতিল করা হয়েছে');
             }
         } catch (_) {
-            installBtn.disabled = false;
+            hideInstallButton('');
         }
     });
 
-// শুরুতে বাটন লুকিয়ে রাখুন (যতক্ষণ না ব্রাউজার নিশ্চিত করে যে অ্যাপটি ইনস্টল করা সম্ভব)
-if (pwaBar) {
-    pwaBar.hidden = true;
-}
-   
-  // Show the installation option when the browser allows installation.
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    deferredPrompt = event;
-    showInstallBar();
-
-    console.log('PWA installation is available.');
-  });
-
-    
-    // ব্রাউজার থেকে ইনস্টল শেষ হওয়া মাত্র অটোমেটিক হাইড
+    // ৪. ইনস্টল সম্পন্ন হলে অটোমেটিক হাইড
     window.addEventListener('appinstalled', () => {
         deferredPrompt = null;
-        autoHideInstallButton();
+        hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
     });
 
-    // standalone মোডে পরিবর্তিত হলে অটোমেটিক হাইড
-    const standaloneMq = window.matchMedia('(display-mode: standalone)');
-    if (standaloneMq && standaloneMq.addEventListener) {
-        standaloneMq.addEventListener('change', (e) => {
+    // ৫. standalone মোডে গেলে অটোমেটিক হাইড
+    const mq = window.matchMedia('(display-mode: standalone)');
+    if (mq && mq.addEventListener) {
+        mq.addEventListener('change', (e) => {
             if (e.matches) {
-                autoHideInstallButton();
-            }
-        });
-    }
-})();
-
-    
-    window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        deferredPrompt = e;
-        localStorage.removeItem('rah_pwa_installed');
-        showInstallButton();
-        setStatus('ইনস্টল বাটন চাপুন');
-    });
-
-    if (installBtn) {
-        installBtn.addEventListener('click', async () => {
-            if (isAppInstalled() && window.matchMedia('(display-mode: standalone)').matches) {
-                hideInstallButton();
-                return;
-            }
-
-            if (deferredPrompt) {
-                const promptEvent = deferredPrompt;
                 deferredPrompt = null;
-                installBtn.disabled = true;
-                setStatus('ইনস্টল প্রম্পট আসছে...');
-
-                try {
-                    await promptEvent.prompt();
-                    const choice = await promptEvent.userChoice;
-                    if (choice && choice.outcome === 'accepted') {
-                        hideInstallButton();
-                    } else {
-                        installBtn.disabled = false;
-                        setStatus('ইনস্টল বাতিল করা হয়েছে');
-                    }
-                } catch (_) {
-                    installBtn.disabled = false;
-                    setStatus('ব্রাউজারের ⋮ মেনু থেকে "Install app" চাপুন');
-                }
-                return;
-            }
-
-            const ua = navigator.userAgent.toLowerCase();
-            if (/iphone|ipad|ipod/.test(ua)) {
-                setStatus('Safari-এর Share বাটন থেকে "Add to Home Screen" দিন');
-            } else {
-                setStatus('ব্রাউজারের ⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন');
+                hideInstallButton('অ্যাপটি ইনস্টল করা আছে');
             }
         });
-    }
-
-    window.addEventListener('appinstalled', () => {
-        deferredPrompt = null;
-        hideInstallButton();
-    });
-
-    window.addEventListener('focus', () => {
-        if (window.matchMedia('(display-mode: standalone)').matches) {
-            hideInstallButton();
-        }
-    });
-
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register(SW_URL, { scope: './' }).catch(() => {});
-    }
-
-    showInstallButton();
-    if (!isAppInstalled()) {
-        setStatus('অ্যাপ ইনস্টল করতে বাটন চাপুন বা ⋮ মেনু দেখুন');
     }
 })();
