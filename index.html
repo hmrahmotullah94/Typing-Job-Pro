@@ -2221,5 +2221,42 @@
 })();
 </script>
 
+<script>
+(() => {
+  const bar = document.getElementById('pwaBar');
+  const btn = document.getElementById('installButton');
+  if (!bar || !btn) return;
+  let promptEvt = null;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const hide = () => { bar.hidden = true; };
+
+  if (standalone()) return hide();
+
+  addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    promptEvt = e;
+    bar.hidden = false;
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.style.display = 'inline-block';
+  });
+
+  btn.addEventListener('click', async () => {
+    if (!promptEvt) return;
+    const ev = promptEvt;
+    promptEvt = null;
+    btn.disabled = true;
+    await ev.prompt();
+    const res = await ev.userChoice;
+    if (res.outcome === 'accepted') hide();
+    else btn.disabled = false;
+  });
+
+  addEventListener('appinstalled', hide);
+})();
+</script>
+
+
+    
 </body>
 </html>
