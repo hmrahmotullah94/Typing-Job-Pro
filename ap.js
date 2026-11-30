@@ -17,26 +17,36 @@
         );
     }
 
-    function hidePwaInstallButton() {
+    function removeInstallButtonOnly() {
         localStorage.setItem('rah_pwa_installed_v2', '1');
-        installBtn.remove();
-        pwaBar.hidden = true;
-        pwaBar.style.setProperty('display', 'none', 'important');
+        if (installBtn && installBtn.parentNode) {
+            installBtn.parentNode.removeChild(installBtn);
+        }
         if (pwaStatus) {
-            pwaStatus.textContent = '';
+            pwaStatus.textContent = 'অ্যাপটি ইনস্টল করা আছে';
         }
     }
 
     function syncUi() {
-        if (isStandalone() || localStorage.getItem('rah_pwa_installed_v2') === '1') {
-            hidePwaInstallButton();
-            return;
-        }
         pwaBar.hidden = false;
         pwaBar.style.removeProperty('display');
-        installBtn.hidden = false;
-        installBtn.disabled = false;
-        installBtn.style.display = 'inline-block';
+
+        if (isStandalone() || localStorage.getItem('rah_pwa_installed_v2') === '1') {
+            removeInstallButtonOnly();
+            return;
+        }
+
+        if (installBtn && installBtn.isConnected) {
+            installBtn.hidden = false;
+            installBtn.disabled = false;
+            installBtn.style.setProperty('display', 'inline-block', 'important');
+        }
+
+        if (pwaStatus) {
+            pwaStatus.textContent = window.__rahDeferredPrompt
+                ? 'ইনস্টল করতে বাটন চাপুন'
+                : 'ফোন বা কম্পিউটারে PWA হিসেবে ইনস্টল করুন';
+        }
     }
 
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -44,65 +54,70 @@
         window.__rahDeferredPrompt = e;
         localStorage.removeItem('rah_pwa_installed_v2');
         syncUi();
-        if (pwaStatus) pwaStatus.textContent = 'ইনস্টল করতে বাটন চাপুন';
+    });
+
+    window.addEventListener('rah:prompt-ready', () => {
+        localStorage.removeItem('rah_pwa_installed_v2');
+        syncUi();
     });
 
     window.addEventListener('appinstalled', () => {
         window.__rahDeferredPrompt = null;
-        hidePwaInstallButton();
+        removeInstallButtonOnly();
     });
 
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && isStandalone()) {
-            hidePwaInstallButton();
+        if (!document.hidden && (isStandalone() || localStorage.getItem('rah_pwa_installed_v2') === '1')) {
+            removeInstallButtonOnly();
         }
     });
 
     window.addEventListener('focus', () => {
-        if (isStandalone()) {
-            hidePwaInstallButton();
+        if (isStandalone() || localStorage.getItem('rah_pwa_installed_v2') === '1') {
+            removeInstallButtonOnly();
         }
     });
 
-    installBtn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+    if (installBtn) {
+        installBtn.addEventListener('click', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
 
-        if (isStandalone()) {
-            hidePwaInstallButton();
-            return;
-        }
-
-        const promptEvent = window.__rahDeferredPrompt;
-        if (promptEvent) {
-            window.__rahDeferredPrompt = null;
-            installBtn.disabled = true;
-            if (pwaStatus) pwaStatus.textContent = 'ইনস্টল ডায়ালগ খোলা হচ্ছে...';
-
-            try {
-                await promptEvent.prompt();
-                const result = await promptEvent.userChoice;
-                if (result && result.outcome === 'accepted') {
-                    hidePwaInstallButton();
-                } else {
-                    installBtn.disabled = false;
-                    if (pwaStatus) pwaStatus.textContent = 'ইনস্টল বাতিল করা হয়েছে';
-                }
-            } catch (_) {
-                installBtn.disabled = false;
-                if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app" চাপুন';
+            if (isStandalone()) {
+                removeInstallButtonOnly();
+                return;
             }
-            return;
-        }
 
-        // ব্রাউজার beforeinstallprompt না দিলে সরাসরি ব্যবহারকারীর করণীয় দেখানো
-        const ua = navigator.userAgent.toLowerCase();
-        if (/iphone|ipad|ipod/.test(ua)) {
-            if (pwaStatus) pwaStatus.textContent = 'Safari-এর Share বাটন চেপে "Add to Home Screen" দিন';
-        } else {
-            if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন';
-        }
-    });
+            const promptEvent = window.__rahDeferredPrompt;
+            if (promptEvent) {
+                window.__rahDeferredPrompt = null;
+                installBtn.disabled = true;
+                if (pwaStatus) pwaStatus.textContent = 'ইনস্টল ডায়ালগ খোলা হচ্ছে...';
+
+                try {
+                    await promptEvent.prompt();
+                    const result = await promptEvent.userChoice;
+                    if (result && result.outcome === 'accepted') {
+                        removeInstallButtonOnly();
+                    } else {
+                        installBtn.disabled = false;
+                        if (pwaStatus) pwaStatus.textContent = 'ইনস্টল বাতিল করা হয়েছে';
+                    }
+                } catch (_) {
+                    installBtn.disabled = false;
+                    if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app" চাপুন';
+                }
+                return;
+            }
+
+            const ua = navigator.userAgent.toLowerCase();
+            if (/iphone|ipad|ipod/.test(ua)) {
+                if (pwaStatus) pwaStatus.textContent = 'Safari-এর Share বাটন চেপে "Add to Home Screen" দিন';
+            } else {
+                if (pwaStatus) pwaStatus.textContent = 'ব্রাউজারের ⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন';
+            }
+        });
+    }
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js', { scope: './' })
