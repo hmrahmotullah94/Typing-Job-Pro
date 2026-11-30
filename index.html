@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Type Rahmot">
     <link rel="manifest" href="./manifest.json">
-    <link rel="icon" type="image/svg+xml" href="./logo.svg">
+    <link rel="icon" type="image/svg+xml" href="./icon-512-maskable.png">
     <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
     <link rel="apple-touch-icon" href="./apple-touch-icon.png">
     <title>Typing Jobs</title>
@@ -1561,7 +1561,7 @@
             pool = customs.map((c, i) => ({
                 n: `${i + 1}. ${(c.text || c.title || '').slice(0, 40)}...`,
                 t: c.text,
-                m: `${c.title || 'Custom'} • ~${countWords(c.text)} শব্দ`,
+                m: `${c.title || 'Custom'} • ~${countWords(c.text)} শব্দ`
                 
             }));
 
@@ -2222,19 +2222,42 @@
 
 <script>
 (() => {
+  // ১. Service Worker রেজিস্টার করা (অফলাইনে চালানোর জন্য সবচেয়ে জরুরি)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .then((reg) => {
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        })
+        .catch((err) => console.error('SW register failed:', err));
+    });
+  }
+
+  // ২. PWA ইনস্টল বাটন লজিক
   const bar = document.getElementById('pwaBar');
   const btn = document.getElementById('installButton');
   if (!bar || !btn) return;
+
   let promptEvt = null;
-  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const hide = () => { bar.hidden = true; };
+  const isStandalone = () =>
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.navigator.standalone === true;
 
-  if (standalone()) return hide();
+  const hideBar = () => {
+    bar.hidden = true;
+    bar.style.display = 'none';
+  };
 
-  addEventListener('beforeinstallprompt', (e) => {
+  if (isStandalone()) return hideBar();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     promptEvt = e;
     bar.hidden = false;
+    bar.style.display = 'flex';
     btn.hidden = false;
     btn.disabled = false;
     btn.style.display = 'inline-block';
@@ -2245,13 +2268,17 @@
     const ev = promptEvt;
     promptEvt = null;
     btn.disabled = true;
-    await ev.prompt();
-    const res = await ev.userChoice;
-    if (res.outcome === 'accepted') hide();
-    else btn.disabled = false;
+    try {
+      await ev.prompt();
+      const res = await ev.userChoice;
+      if (res && res.outcome === 'accepted') hideBar();
+      else btn.disabled = false;
+    } catch (_) {
+      btn.disabled = false;
+    }
   });
 
-  addEventListener('appinstalled', hide);
+  window.addEventListener('appinstalled', hideBar);
 })();
 </script>
 
