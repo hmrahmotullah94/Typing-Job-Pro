@@ -1,6 +1,7 @@
 (() => {
     const SW_URL = './sw.js';
     let deferredPrompt = null;
+    let isInstalled = false;
 
     const pwaBar = document.getElementById('pwaBar');
     const installBtn = document.getElementById('installButton');
@@ -12,47 +13,60 @@
         }
     }
 
-    function isStandaloneMode() {
-        return (
+    function checkInstalledState() {
+        const standaloneMatch =
             window.matchMedia('(display-mode: standalone)').matches ||
-            window.navigator.standalone === true
-        );
+            window.matchMedia('(display-mode: fullscreen)').matches ||
+            window.matchMedia('(display-mode: minimal-ui)').matches ||
+            window.navigator.standalone === true;
+
+        const storedInstalled = localStorage.getItem('rah_pwa_installed') === '1';
+        return standaloneMatch || storedInstalled;
     }
 
-    function refreshInstallUi() {
+    function syncInstallButtonVisibility() {
+        isInstalled = checkInstalledState();
         if (!pwaBar) return;
         pwaBar.hidden = false;
 
-        if (isStandaloneMode()) {
-            setStatus(navigator.onLine ? 'PWA মোডে চালু আছে (অনলাইন)' : 'PWA মোডে অফলাইনে চালু আছে');
-            if (installBtn) installBtn.style.display = 'none';
+        if (isInstalled) {
+            if (installBtn) {
+                installBtn.style.setProperty('display', 'none', 'important');
+                installBtn.hidden = true;
+            }
+            setStatus(navigator.onLine ? 'অ্যাপটি ইনস্টল করা আছে (অনলাইন)' : 'অ্যাপটি ইনস্টল করা আছে (অফলাইন)');
             return;
         }
 
         if (installBtn) {
+            installBtn.hidden = false;
             installBtn.style.display = 'inline-block';
             installBtn.disabled = false;
         }
 
         if (deferredPrompt) {
-            setStatus('অ্যাপটি ইনস্টল করার জন্য প্রস্তুত');
+            setStatus('ইনস্টল বাটন চাপুন — সরাসরি ইনস্টল হবে');
         } else if (!navigator.onLine) {
-            setStatus('অফলাইন মোড: ক্যাশ করা লেসন ও সম্পাদকীয় চালু আছে');
+            setStatus('অফলাইন মোড: ক্যাশ করা ডেটা চালু আছে');
         } else {
             setStatus('ইনস্টল বাটন চাপুন বা ব্রাউজারের মেনু (⋮) থেকে ইনস্টল করুন');
         }
     }
 
+    // পেজের শুরুতেই beforeinstallprompt ধরার হুক
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredPrompt = e;
-        refreshInstallUi();
+        localStorage.removeItem('rah_pwa_installed');
+        syncInstallButtonVisibility();
     });
 
     if (installBtn) {
-        installBtn.addEventListener('click', async () => {
-            if (isStandaloneMode()) {
-                setStatus('অ্যাপটি ইতিমধ্যে PWA মোডে চলছে');
+        installBtn.addEventListener('click', async (e) => {
+            e.preventDefault();
+
+            if (checkInstalledState()) {
+                syncInstallButtonVisibility();
                 return;
             }
 
@@ -61,46 +75,56 @@
                 if (isIos) {
                     setStatus('iPhone/iPad-এ Safari-এর Share বাটন থেকে "Add to Home Screen" দিন');
                 } else {
-                    setStatus('সরাসরি প্রম্পট আসেনি—ব্রাউজারের ⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন');
+                    setStatus('ব্রাউজার এখনো প্রম্পট দেয়নি—⋮ মেনু থেকে "Install app / Add to Home screen" চাপুন');
                 }
                 return;
             }
 
             installBtn.disabled = true;
-            setStatus('ইনস্টল ডায়ালগ খোলা হচ্ছে...');
+            setStatus('ইনস্টল প্রম্পট খোলা হচ্ছে...');
+
+            const promptEvent = deferredPrompt;
+            deferredPrompt = null;
 
             try {
-                deferredPrompt.prompt();
-                const choiceResult = await deferredPrompt.userChoice;
-                if (choiceResult && choiceResult.outcome === 'accepted') {
+                await promptEvent.prompt();
+                const choice = await promptEvent.userChoice;
+
+                if (choice && choice.outcome === 'accepted') {
+                    localStorage.setItem('rah_pwa_installed', '1');
                     setStatus('অ্যাপটি সফলভাবে ইনস্টল হয়েছে!');
-                    installBtn.style.display = 'none';
+                    syncInstallButtonVisibility();
                 } else {
                     setStatus('ইনস্টল বাতিল করা হয়েছে');
                     installBtn.disabled = false;
                 }
             } catch (err) {
-                setStatus('প্রম্পট খোলা যায়নি—⋮ মেনু থেকে ইনস্টল করুন');
+                setStatus('ইনস্টল প্রম্পট খোলা যায়নি—⋮ মেনু থেকে ইনস্টল করুন');
                 installBtn.disabled = false;
-            } finally {
-                deferredPrompt = null;
             }
         });
     }
 
     window.addEventListener('appinstalled', () => {
         deferredPrompt = null;
-        if (installBtn) installBtn.style.display = 'none';
-        setStatus('Type Rahmot অ্যাপ ইনস্টল সম্পন্ন হয়েছে');
+        localStorage.setItem('rah_pwa_installed', '1');
+        syncInstallButtonVisibility();
+    });
+
+    window.matchMedia('(display-mode: standalone)').addEventListener('change', (e) => {
+        if (e.matches) {
+            localStorage.setItem('rah_pwa_installed', '1');
+        }
+        syncInstallButtonVisibility();
     });
 
     window.addEventListener('online', () => {
-        refreshInstallUi();
+        syncInstallButtonVisibility();
         if (typeof syncEditorials === 'function') syncEditorials(false);
         if (typeof fetchOnlineLeaderboard === 'function') fetchOnlineLeaderboard();
     });
 
-    window.addEventListener('offline', refreshInstallUi);
+    window.addEventListener('offline', syncInstallButtonVisibility);
 
     async function registerServiceWorker() {
         if (!('serviceWorker' in navigator)) {
@@ -112,7 +136,7 @@
             const reg = await navigator.serviceWorker.register(SW_URL, { scope: './' });
 
             if (reg.waiting) {
-                setStatus('নতুন ভার্সন প্রস্তুত — পেজ রিফ্রেশ করুন');
+                setStatus('নতুন ভার্সন প্রস্তুত — রিফ্রেশ করুন');
             }
 
             reg.addEventListener('updatefound', () => {
@@ -131,11 +155,11 @@
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
-            refreshInstallUi();
+            syncInstallButtonVisibility();
             registerServiceWorker();
         }, { once: true });
     } else {
-        refreshInstallUi();
+        syncInstallButtonVisibility();
         registerServiceWorker();
     }
 })();
